@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Context Master: The Duel</title>
+    <style>
+        :root {
+            --bg: #0f172a; --card: #1e293b; --primary: #38bdf8;
+            --success: #22c55e; --danger: #ef4444; --text: #f8fafc;
+        }
+        body {
+            font-family: -apple-system, "Noto Sans TC", sans-serif;
+            background: var(--bg); color: var(--text); margin: 0;
+            display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+        }
+        /* UI 框架 */
+        #game-container { flex: 1; display: flex; flex-direction: column; padding: 20px; }
+        .stat-header { display: flex; justify-content: space-between; margin-bottom: 20px; font-size: 0.8rem; }
+        .bar-container { height: 8px; background: #334155; border-radius: 4px; flex: 1; margin: 0 10px; overflow: hidden; }
+        .bar-fill { height: 100%; transition: 0.5s; width: 50%; }
+        
+        /* 角色與對話 */
+        .character-zone { text-align: center; margin-bottom: 20px; }
+        .avatar { width: 80px; height: 80px; border-radius: 50%; border: 2px solid var(--primary); margin-bottom: 10px; }
+        .dialog-box { 
+            background: var(--card); padding: 20px; border-radius: 15px; border-left: 5px solid var(--primary);
+            min-height: 100px; line-height: 1.6; font-size: 1rem; position: relative;
+        }
+
+        /* 選項 */
+        .options-zone { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
+        .option-btn {
+            background: #334155; border: 1px solid #475569; color: white; padding: 16px;
+            border-radius: 12px; font-size: 0.95rem; text-align: left; transition: 0.2s;
+            cursor: pointer; -webkit-tap-highlight-color: transparent;
+        }
+        .option-btn:active { background: var(--primary); transform: scale(0.98); }
+
+        /* 隱藏/顯示 */
+        #selector-screen { position: absolute; inset: 0; background: var(--bg); z-index: 100; padding: 40px 20px; text-align: center; }
+        .hero-title { font-size: 1.8rem; font-weight: bold; margin-bottom: 10px; background: linear-gradient(to right, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        
+        #result-overlay { 
+            position: fixed; inset: 0; background: rgba(15, 23, 42, 0.95); z-index: 200; 
+            display: none; flex-direction: column; justify-content: center; align-items: center; padding: 40px; text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div id="selector-screen">
+    <div class="hero-title">語境之戰</div>
+    <p style="color: #94a3b8; margin-bottom: 40px;">選擇你的談判對手</p>
+    <button class="option-btn" onclick="initGame('Japan')" style="margin-bottom: 15px;">
+        🇯🇵 <b>佐藤先生 (日本)</b><br><small>高語境文化：重視背景、名譽與長期關係。</small>
+    </button>
+    <button class="option-btn" onclick="initGame('Germany')">
+        🇩🇪 <b>施密特先生 (德國)</b><br><small>低語境文化：訊息明確、依賴法律與效率。</small>
+    </button>
+</div>
+
+<div id="game-container" style="display:none;">
+    <div class="stat-header">
+        <div>🤝 信任 <div class="bar-container"><div id="trust-bar" class="bar-fill" style="background:var(--success);"></div></div></div>
+        <div>⏳ 耐心 <div class="bar-container"><div id="patience-bar" class="bar-fill" style="background:var(--danger);"></div></div></div>
+    </div>
+
+    <div class="character-zone">
+        <div id="opponent-name" style="font-weight:bold; margin-bottom:5px;"></div>
+        <div class="dialog-box" id="dialog">準備開始談判...</div>
+    </div>
+
+    <div class="options-zone" id="options"></div>
+</div>
+
+<div id="result-overlay">
+    <h1 id="res-title"></h1>
+    <p id="res-desc"></p>
+    <button class="option-btn" style="text-align:center; margin-top:20px; width:200px;" onclick="location.reload()">重新挑戰</button>
+</div>
+
+<script>
+    const scenarios = {
+        Japan: {
+            culture: 'High',
+            steps: [
+                {
+                    q: "約定下午 2:00 見面，你應該何時到達？",
+                    a: [
+                        { t: "1:55 準時到達 (Monochronic)", p: -10, tr: 5, next: "準時固然好，但在高語境文化中，過於死板的時鐘觀念不如靈活性重要。" },
+                        { t: "2:05 帶著伴手禮從容到達 (Polychronic)", p: 5, tr: 20, next: "多時制文化更看重當下的互動品質而非滴答作響的時鐘。" }
+                    ]
+                },
+                {
+                    q: "會議開始了，你如何開場？",
+                    a: [
+                        { t: "直接切入合約細節 (Linear)", p: -20, tr: -10, next: "太急躁了！日本文化傾向於切線式 (Tangential) 溝通，先建立聯繫才是關鍵。" },
+                        { t: "詢問對方的家族歷史與愛好 (Tangential)", p: 10, tr: 20, next: "正確。高語境文化需要長時間來彼此了解，這不是浪費時間。" }
+                    ]
+                },
+                {
+                    q: "談判進入核心，你提出法律文件清單...",
+                    a: [
+                        { t: "強調『白紙黑字』法律條文的重要性", p: -10, tr: -30, next: "失敗！高語境文化視個人言論為契約 (Word is bond)，依賴律師被視為不信任。" },
+                        { t: "強調雙方的共同利益與長遠情誼", p: 10, tr: 30, next: "完美。在此文化中，責任是由最高層承擔，而非推給下層或法律細則。" }
+                    ]
+                }
+            ]
+        },
+        Germany: {
+            culture: 'Low',
+            steps: [
+                {
+                    q: "約定下午 2:00 見面，你應該何時到達？",
+                    a: [
+                        { t: "1:59 到達門口 (Monochronic)", p: 10, tr: 20, next: "正確。在德國，『時間就是金錢』，線性時間觀念極強。" },
+                        { t: "2:10 並解釋路上塞車 (Polychronic)", p: -30, tr: -10, next: "非常糟糕。低語境文化不接受多時制的模糊彈性。" }
+                    ]
+                },
+                {
+                    q: "會議開始了，你如何開場？",
+                    a: [
+                        { t: "簡報產品優點與具體數據 (Linear)", p: 10, tr: 15, next: "這才是專業。訊息必須明確 (Explicit) 且具體。" },
+                        { t: "聊聊最近的旅遊見聞 (Tangential)", p: -20, tr: -5, next: "對方覺得你在浪費他的時間。低語境談判通常進行得很快。" }
+                    ]
+                },
+                {
+                    q: "準備簽署合約...",
+                    a: [
+                        { t: "握手表示承諾，細節稍後再談", p: -10, tr: -20, next: "危險！低語境文化『不相信口頭承諾』，必須有具體文件。" },
+                        { t: "要求律師進場核對所有細則 (Lawyers)", p: 20, tr: 20, next: "正確。律師在低語境文化中極度重要，一切依賴法律文件。" }
+                    ]
+                }
+            ]
+        }
+    };
+
+    let currentOrg = null;
+    let stepIdx = 0;
+    let trust = 50;
+    let patience = 80;
+
+    function initGame(type) {
+        currentOrg = scenarios[type];
+        document.getElementById('selector-screen').style.display = 'none';
+        document.getElementById('game-container').style.display = 'flex';
+        document.getElementById('opponent-name').innerText = type === 'Japan' ? "佐藤先生 (Japan)" : "施密特先生 (Germany)";
+        showStep();
+    }
+
+    function showStep() {
+        if (stepIdx >= currentOrg.steps.length) {
+            endGame(true); return;
+        }
+        const s = currentOrg.steps[stepIdx];
+        document.getElementById('dialog').innerText = s.q;
+        const optZone = document.getElementById('options');
+        optZone.innerHTML = "";
+        s.a.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.innerText = opt.t;
+            btn.onclick = () => handleChoice(opt);
+            optZone.appendChild(btn);
+        });
+    }
+
+    function handleChoice(opt) {
+        trust = Math.max(0, Math.min(100, trust + opt.tr));
+        patience = Math.max(0, Math.min(100, patience + opt.p));
+        updateBars();
+        
+        document.getElementById('dialog').innerText = opt.next;
+        document.getElementById('options').innerHTML = `<button class="option-btn" style="text-align:center" onclick="nextStep()">繼續談判</button>`;
+        
+        if (trust <= 0 || patience <= 0) endGame(false);
+    }
+
+    function nextStep() {
+        stepIdx++;
+        showStep();
+    }
+
+    function updateBars() {
+        document.getElementById('trust-bar').style.width = trust + '%';
+        document.getElementById('patience-bar').style.width = patience + '%';
+    }
+
+    function endGame(win) {
+        document.getElementById('result-overlay').style.display = 'flex';
+        document.getElementById('res-title').innerText = win ? "🎉 談判成功！" : "❌ 談判破裂";
+        document.getElementById('res-desc').innerText = win ? 
+            `你成功跨越了文化障礙，贏得了對方的合約！` : 
+            `文化偏見導致了誤解，對手離開了會議室。`;
+    }
+</script>
+
+</body>
+</html>
